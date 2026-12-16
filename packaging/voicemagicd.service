@@ -1,0 +1,17 @@
+[Unit]
+Description=VoiceMagic Desktop Copilot Daemon
+Documentation=https://github.com/chillerno1/voicemagic
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/voicemagicd
+Restart=on-failure
+RestartSec=2
+Environment=RUST_LOG=info
+PassEnvironment=WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP
+Slice=app.slice
+
+[Install]
+WantedBy=graphical-session.target

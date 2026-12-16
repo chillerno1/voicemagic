@@ -1,0 +1,20 @@
+[Unit]
+Description=VoiceMagic Native Wayland GTK4 Layer-Shell UI
+Documentation=https://github.com/chillerno1/voicemagic
+PartOf=graphical-session.target
+After=graphical-session.target voicemagicd.service
+Wants=voicemagicd.service
+
+[Service]
+Type=simple
+# Remove --start-hidden if you want the floating bar visible immediately on login.
+ExecStart=/usr/bin/voicemagic-ui --start-hidden
+Restart=on-failure
+RestartSec=2
+# Preload gtk4-layer-shell ahead of libwayland-client (also handled via ctypes in launcher)
+Environment=LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so
+PassEnvironment=WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP VOICEMAGIC_SOCKET VOICEMAGIC_THEME_TOML
+Slice=app.slice
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,26 @@
+[package]
+name = "vm-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "VoiceMagic CLI, diagnostics, and MCP server for Wayland/Hyprland"
+
+[[bin]]
+name = "voicemagic"
+path = "src/main.rs"
+
+[dependencies]
+vm-protocol.workspace = true
+vm-providers.workspace = true
+vm-hypr.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+uuid.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

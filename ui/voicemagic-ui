@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Executable launcher for VoiceMagic GTK4 Layer-Shell UI.
+
+Preloads libgtk4-layer-shell via RTLD_GLOBAL before importing PyGObject/GTK so
+Wayland zwlr_layer_shell_v1 binding works cleanly with or without LD_PRELOAD.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_CANDIDATE_ROOTS = (
+    Path(__file__).resolve().parent,
+    Path("/usr/lib/voicemagic"),
+    Path("/usr/local/lib/voicemagic"),
+)
+for _root in _CANDIDATE_ROOTS:
+    if (_root / "voicemagic_ui").is_dir():
+        _root_str = str(_root)
+        if _root_str not in sys.path:
+            sys.path.insert(0, _root_str)
+        break
+
+from voicemagic_ui import preload_layer_shell  # noqa: E402
+
+preload_layer_shell()
+
+from voicemagic_ui.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "local.voicemagic",
+  "name": "VoiceMagic",
+  "version": "1.0.0",
+  "author": "VoiceMagic",
+  "license": "MIT",
+  "description": "Omarchy top-bar control and status indicator for VoiceMagic: left-click to show/hide the floating command bar, middle-click for push-to-talk, right-click for mode switcher and Quit.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "VoiceMagic",
+    "description": "Toggle VoiceMagic, switch Act/Point/Preview mode, and quit or relaunch the daemon from the Omarchy bar.",
+    "category": "AI",
+    "aliases": [
+      "voicemagic",
+      "voice",
+      "copilot"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "centerEnd"
+  }
+}

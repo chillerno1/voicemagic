@@ -1,0 +1,9 @@
+[package]
+name = "vm-fastpath"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vm-protocol.workspace = true
+regex.workspace = true

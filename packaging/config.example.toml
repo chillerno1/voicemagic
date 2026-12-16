@@ -1,0 +1,116 @@
+# VoiceMagic Configuration Example
+#
+# Copy to: ~/.config/voicemagic/config.toml
+# (or set VOICEMAGIC_CONFIG=/path/to/config.toml)
+#
+# Environment overrides:
+#   VOICEMAGIC_CONFIG, VOICEMAGIC_MODE, VOICEMAGIC_SOCKET,
+#   VOICEMAGIC_STT_URL, VOICEMAGIC_STT_MODEL,
+#   VOICEMAGIC_VISION_URL, VOICEMAGIC_VISION_MODEL,
+#   VOICEMAGIC_DECIDER_URL, VOICEMAGIC_DECIDER_MODEL
+
+# Execution mode: "drive" | "guide" | "dry-run"
+#   drive   - execute validated desktop actions and overlays
+#   guide   - pointing/highlighting overlays only (mutating steps rejected)
+#   dry-run - plan & log actions without mutating desktop state
+mode = "drive"
+
+# Cooperative human takeover sensitivity: "sensitive" | "standard" | "controller"
+pointer_mode = "sensitive"
+
+# Temporarily hide the floating bar during capture/actuation (false avoids flashing)
+park_bar_during_capture = false
+
+# ---------------------------------------------------------------------------
+# Voice Input & Autopilot ([voice])
+# ---------------------------------------------------------------------------
+[voice]
+auto_send_on_silence = true
+autopilot = false
+silence_ms = 900
+onset_ms = 80
+min_speech_ms = 260
+no_speech_timeout_ms = 7000
+vad_threshold = 380.0
+
+# Optional path overrides (defaults shown):
+#   socket_path -> $VOICEMAGIC_SOCKET or $XDG_RUNTIME_DIR/voicemagic/control.sock
+#   runs_dir    -> $XDG_STATE_HOME/voicemagic/runs
+# socket_path = "/run/user/1000/voicemagic/control.sock"
+# runs_dir = "/path/to/voicemagic/runs"
+
+# ---------------------------------------------------------------------------
+# Speech-to-Text ([stt])
+#   kind: "openai-compat" (whisper.cpp, faster-whisper, OpenAI, Groq,
+#         or any OpenAI-compatible /v1/audio/transcriptions server)
+#       | "none" (text-only mode)
+# ---------------------------------------------------------------------------
+[stt]
+kind = "openai-compat"
+base_url = "http://127.0.0.1:8178"
+endpoint_path = "/v1/audio/transcriptions"
+model = "whisper-1"
+timeout_ms = 30000
+# api_key_env = "OPENAI_API_KEY"
+# language = "en"
+
+# ---------------------------------------------------------------------------
+# Vision + Action Planner ([vision])
+#   kind: "openai-compat" (llama-server, Ollama, vLLM, OpenRouter, OpenAI,
+#         or any OpenAI-compatible /v1/chat/completions multimodal server)
+# ---------------------------------------------------------------------------
+[vision]
+kind = "openai-compat"
+base_url = "http://127.0.0.1:8080"
+endpoint_path = "/v1/chat/completions"
+model = "default"
+temperature = 0.0
+max_tokens = 1024
+timeout_ms = 60000
+max_rounds = 12
+max_image_edge = 2560
+jpeg_quality = 88
+# Optional OpenAI-compatible reasoning effort hint ("none", "low", "medium", "high"):
+# reasoning_effort = "none"
+# api_key_env = "OPENROUTER_API_KEY"
+# extra_headers = { "X-Title" = "VoiceMagic" }
+
+# ---------------------------------------------------------------------------
+# Typed Micro-Decider ([decider])
+#   kind: "local" (default, offline deterministic heuristics — zero extra server)
+#       | "systemone" (any /v1/systemone single-pass decision server)
+#       | "openai-decisions" (any /v1/decisions endpoint)
+#       | "chat-completions" (any OpenAI-compatible chat model)
+# ---------------------------------------------------------------------------
+[decider]
+kind = "local"
+risk_threshold = 0.6
+timeout_ms = 2500
+# Example remote /v1/systemone decider:
+# kind = "systemone"
+# base_url = "http://127.0.0.1:8081"
+# endpoint_path = "/v1/systemone"
+# model = "fast-decider"
+# escalation_model = "strong-decider"
+# api_key_env = "DECIDER_API_KEY"
+
+# ---------------------------------------------------------------------------
+# Fail-Closed SafetyGate ([safety])
+# ---------------------------------------------------------------------------
+[safety]
+confirmations = true
+confirm_countdown_s = 10
+fail_closed_on_risk_error = true
+
+# ---------------------------------------------------------------------------
+# Optional custom allowlisted app launchers ([apps])
+# ---------------------------------------------------------------------------
+# [apps]
+# browser = ["chromium"]
+# terminal = ["ghostty"]
+
+# ---------------------------------------------------------------------------
+# Optional custom exact-phrase voice/text shortcuts ([shortcuts])
+# ---------------------------------------------------------------------------
+# [shortcuts]
+# "lock screen" = [{ action = "press", keys = "super+l" }]

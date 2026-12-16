@@ -1,0 +1,27 @@
+[package]
+name = "vm-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "voicemagicd"
+path = "src/main.rs"
+
+[dependencies]
+vm-protocol.workspace = true
+vm-providers.workspace = true
+vm-safety.workspace = true
+vm-fastpath.workspace = true
+vm-hypr.workspace = true
+vm-audio.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+blake3.workspace = true
+clap.workspace = true
+libc.workspace = true
