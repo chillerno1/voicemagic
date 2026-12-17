@@ -572,6 +572,11 @@ impl Default for SttConfig {
 pub enum VisionProviderKind {
     #[default]
     OpenaiCompat,
+    Swooplet,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -590,6 +595,9 @@ pub struct VisionConfig {
     pub jpeg_quality: u8,
     /// Optional OpenAI-compatible `reasoning_effort` hint (e.g. `"none"`, `"low"`, `"medium"`, `"high"`).
     pub reasoning_effort: Option<String>,
+    /// For `kind = "swooplet"`: run a second 30%×30% close-up crop pass to refine click/point coordinates.
+    #[serde(default = "default_true")]
+    pub swooplet_close_up: bool,
     pub extra_headers: BTreeMap<String, String>,
 }
 
@@ -608,6 +616,7 @@ impl Default for VisionConfig {
             max_image_edge: 2560,
             jpeg_quality: 88,
             reasoning_effort: None,
+            swooplet_close_up: true,
             extra_headers: BTreeMap::new(),
         }
     }
@@ -781,6 +790,13 @@ impl Config {
             && let Ok(mode) = v.parse()
         {
             cfg.mode = mode;
+        }
+        if let Ok(v) = std::env::var("VOICEMAGIC_VISION_KIND") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "openai-compat" | "openai_compat" => cfg.vision.kind = VisionProviderKind::OpenaiCompat,
+                "swooplet" => cfg.vision.kind = VisionProviderKind::Swooplet,
+                _ => {}
+            }
         }
         if let Ok(v) = std::env::var("VOICEMAGIC_VISION_URL")
             && !v.trim().is_empty()

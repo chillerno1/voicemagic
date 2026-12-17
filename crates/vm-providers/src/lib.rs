@@ -7,6 +7,7 @@ pub mod error;
 mod http;
 pub mod probe;
 pub mod stt;
+pub mod swooplet;
 pub mod vision;
 
 pub use decider::{
@@ -21,6 +22,10 @@ pub use probe::{EndpointProbe, probe_config, probe_endpoint};
 pub use stt::{
     DEFAULT_STT_ENDPOINT_PATH, DisabledStt, OpenAiCompatStt, SttBackend, build_stt,
     clean_transcript,
+};
+pub use swooplet::{
+    DEFAULT_SWOOPLET_ENDPOINT_PATH, SwoopletClickKind, SwoopletStep, SwoopletVisionPlanner,
+    map_swooplet_key, parse_swooplet_dsl, sanitize_swooplet_text, swooplet_fit,
 };
 pub use vision::{
     DEFAULT_VISION_ENDPOINT_PATH, MAX_HISTORY_MESSAGES, OpenAiCompatVisionPlanner, PlanRequest,
@@ -271,6 +276,7 @@ mod tests {
         let req = PlanRequest {
             prompt: "point to save".to_string(),
             jpeg_bytes: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            audio_wav: None,
             screen_width: 1920,
             screen_height: 1080,
             active_window: Some("Editor".to_string()),
@@ -317,6 +323,7 @@ mod tests {
         let req = PlanRequest {
             prompt: "click save".to_string(),
             jpeg_bytes: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            audio_wav: None,
             screen_width: 1920,
             screen_height: 1080,
             active_window: Some("Document".to_string()),
@@ -360,6 +367,7 @@ mod tests {
         let req_point = PlanRequest {
             prompt: "show me notifications".to_string(),
             jpeg_bytes: vec![],
+            audio_wav: None,
             screen_width: 1920,
             screen_height: 1080,
             active_window: None,
@@ -709,6 +717,7 @@ mod tests {
         let req = PlanRequest {
             prompt: "open obsidian".to_string(),
             jpeg_bytes: vec![],
+            audio_wav: None,
             screen_width: 1920,
             screen_height: 1080,
             active_window: None,
@@ -776,6 +785,187 @@ mod tests {
         assert!(!probes[1].reachable);
         assert!(probes[1].detail.contains("not configured"));
 
+        handle.abort();
+    }
+
+    #[test]
+    fn swooplet_fit_and_dsl_parser_match_training_contract() {
+        let (w, h) = swooplet_fit(1920, 1080, 600, 1.0);
+        assert_eq!(w % 32, 0);
+        assert_eq!(h % 32, 0);
+        assert!((w / 32) * (h / 32) <= 600);
+        assert!((w / 32) * (h / 32) >= 64);
+
+        let steps = parse_swooplet_dsl("click 412 087\nkey save\nscroll down 5\ntype hello world\nnext press enter");
+        assert_eq!(steps.len(), 5);
+        assert!(matches!(steps[0], SwoopletStep::Point { how: SwoopletClickKind::Click, .. }));
+        assert_eq!(steps[1], SwoopletStep::Key { name: "save".into(), count: 1 });
+        assert_eq!(steps[2], SwoopletStep::Scroll { direction: "down".into(), amount: 5 });
+        assert_eq!(steps[3], SwoopletStep::Type("hello world".into()));
+        assert_eq!(steps[4], SwoopletStep::Next("press enter".into()));
+
+        assert_eq!(map_swooplet_key("save"), "ctrl+s");
+        assert_eq!(map_swooplet_key("newtab"), "ctrl+t");
+        assert_eq!(map_swooplet_key("cmd+k"), "ctrl+k");
+    }
+
+    #[tokio::test]
+    async fn swooplet_planner_close_up_tell_write_pointing_and_direct_audio() {
+        use image::codecs::png::PngEncoder;
+        use image::ImageEncoder;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // Build a valid 400x300 RGB PNG so 30%×30% crop (120×90) runs without clamping.
+        let mut png_bytes = Vec::new();
+        let raw = vec![128u8; 400 * 300 * 3];
+        PngEncoder::new(&mut png_bytes)
+            .write_image(&raw, 400, 300, image::ExtendedColorType::Rgb8)
+            .unwrap();
+
+        let completion_calls = Arc::new(AtomicUsize::new(0));
+        let calls_bg = Arc::clone(&completion_calls);
+
+        let (base_url, recorded, handle) = spawn_mock_server(move |req| {
+            if req.path == "/props" {
+                return (
+                    200,
+                    "application/json",
+                    r#"{"media_marker":"<__media_TEST__>"}"#.to_string(),
+                );
+            }
+            if req.path == "/completion" {
+                let n = calls_bg.fetch_add(1, Ordering::SeqCst);
+                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+                let pstr = body["prompt"]["prompt_string"]
+                    .as_str()
+                    .or_else(|| body["prompt"].as_str())
+                    .unwrap_or("");
+                if pstr.contains("click the seven button") {
+                    // First pass -> 500 500; close-up pass -> 250 750 inside 30%x30% crop.
+                    let content = if n == 0 { "click 500 500" } else { "click 250 750" };
+                    return (200, "application/json", json!({"content": content}).to_string());
+                }
+                if pstr.contains("what is on screen") {
+                    let content = if pstr.contains("Answer only with actions") {
+                        "tell"
+                    } else {
+                        "A calculator window is open."
+                    };
+                    return (200, "application/json", json!({"content": content}).to_string());
+                }
+                if pstr.contains("write a grocery list") {
+                    let content = if pstr.contains("Answer only with actions") {
+                        "write"
+                    } else {
+                        "milk\neggs\nbread"
+                    };
+                    return (200, "application/json", json!({"content": content}).to_string());
+                }
+                if pstr.contains("The person said:<__media_TEST__>") {
+                    // Direct audio + image multimodal_data (2 entries)
+                    assert_eq!(body["prompt"]["multimodal_data"].as_array().unwrap().len(), 2);
+                    return (
+                        200,
+                        "application/json",
+                        json!({"content": "key save\nnext close the window"}).to_string(),
+                    );
+                }
+                return (200, "application/json", json!({"content": "show 200 300"}).to_string());
+            }
+            (404, "text/plain", "not found".to_string())
+        })
+        .await;
+
+        let cfg = VisionConfig {
+            kind: VisionProviderKind::Swooplet,
+            base_url,
+            endpoint_path: "/v1/chat/completions".to_string(), // auto-maps to /completion
+            model: "Swooplet-Omni-2B".to_string(),
+            timeout_ms: 5_000,
+            swooplet_close_up: true,
+            ..VisionConfig::default()
+        };
+        let planner = build_vision_planner(&cfg).unwrap();
+        assert_eq!(planner.label(), "swooplet(Swooplet-Omni-2B)");
+        assert!(!planner.expects_json());
+        assert!(planner.supports_direct_audio());
+
+        // 1. Two-pass close-up click refinement.
+        let req_click = PlanRequest {
+            prompt: "click the seven button".to_string(),
+            jpeg_bytes: png_bytes.clone(),
+            audio_wav: None,
+            screen_width: 320,
+            screen_height: 200,
+            active_window: None,
+            visible_windows: vec![],
+            mode: ExecutionMode::Drive,
+            pointing_only: false,
+            extra_apps: BTreeMap::new(),
+        };
+        let res1 = planner.plan_turn(&req_click, &TurnHistory::new()).await.unwrap();
+        assert!(res1.done);
+        assert_eq!(res1.steps.len(), 1);
+        // Crop is 30%x30% centered on (500.5, 500.5) => x=[350..650], y=[350..650];
+        // q=(0.2505, 0.7505) => refined ~(425, 575).
+        match &res1.steps[0] {
+            ActionStep::Click { x: Some(x), y: Some(y) } => {
+                assert!((*x - 425.0).abs() < 5.0, "unexpected refined x={x}");
+                assert!((*y - 575.0).abs() < 5.0, "unexpected refined y={y}");
+            }
+            other => panic!("expected refined Click, got {other:?}"),
+        }
+
+        // 2. Pointing-only converts `click` into non-mutating `Label`.
+        let req_point = PlanRequest {
+            prompt: "where is the seven button?".to_string(),
+            pointing_only: true,
+            mode: ExecutionMode::Guide,
+            ..req_click.clone()
+        };
+        let res_point = planner.plan_turn(&req_point, &TurnHistory::new()).await.unwrap();
+        assert!(matches!(&res_point.steps[0], ActionStep::Label { text, .. } if text == "the seven button"));
+
+        // 3. `tell` follow-up answers screen question with no steps.
+        let req_tell = PlanRequest {
+            prompt: "what is on screen".to_string(),
+            ..req_click.clone()
+        };
+        let res_tell = planner.plan_turn(&req_tell, &TurnHistory::new()).await.unwrap();
+        assert_eq!(res_tell.answer, "A calculator window is open.");
+        assert!(res_tell.steps.is_empty());
+        assert!(res_tell.done);
+
+        // 4. `write` follow-up drafts text and emits Type step.
+        let req_write = PlanRequest {
+            prompt: "write a grocery list".to_string(),
+            ..req_click.clone()
+        };
+        let res_write = planner.plan_turn(&req_write, &TurnHistory::new()).await.unwrap();
+        assert_eq!(
+            res_write.steps,
+            vec![ActionStep::Type {
+                text: "milk\neggs\nbread".to_string()
+            }]
+        );
+
+        // 5. Direct omni audio WAV + `next` chaining.
+        let req_audio = PlanRequest {
+            prompt: String::new(),
+            audio_wav: Some(b"RIFFfakewav".to_vec()),
+            ..req_click
+        };
+        let res_audio = planner.plan_turn(&req_audio, &TurnHistory::new()).await.unwrap();
+        assert_eq!(
+            res_audio.steps,
+            vec![ActionStep::Press {
+                keys: "ctrl+s".to_string()
+            }]
+        );
+        assert!(!res_audio.done);
+        assert_eq!(res_audio.next_prompt.as_deref(), Some("close the window"));
+
+        assert!(recorded.lock().unwrap().iter().any(|r| r.path == "/props"));
         handle.abort();
     }
 }

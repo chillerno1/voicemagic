@@ -94,7 +94,8 @@ mod tests {
                         answer: "done".to_string(),
                         done: true,
                         steps: Vec::new(),
-                        raw_content: None,
+                        next_prompt: None,
+            raw_content: None,
                     })
                 });
             let delay = self.delay_ms;
@@ -242,6 +243,7 @@ mod tests {
                 x: Some(400.0),
                 y: Some(300.0),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
 
@@ -278,6 +280,7 @@ mod tests {
                 x: 420.0,
                 y: 280.0,
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
 
@@ -336,6 +339,7 @@ mod tests {
             steps: vec![ActionStep::Type {
                 text: "rm -rf /tmp/demo".to_string(),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
         let mut deps = OrchestratorDeps::new(
@@ -370,6 +374,7 @@ mod tests {
                 x: Some(500.0),
                 y: Some(500.0),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
         let mut deps2 = OrchestratorDeps::new(
@@ -402,6 +407,7 @@ mod tests {
                 x: Some(500.0),
                 y: Some(500.0),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
         let mut deps3 = OrchestratorDeps::new(
@@ -449,6 +455,7 @@ mod tests {
                 x: Some(500.0),
                 y: Some(500.0),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
         let mut deps4 = OrchestratorDeps::new(
@@ -511,6 +518,7 @@ mod tests {
                     text: "should not execute".to_string(),
                 },
             ],
+            next_prompt: None,
             raw_content: None,
         }]));
 
@@ -556,6 +564,7 @@ mod tests {
             answer: "All set".to_string(),
             done: true,
             steps: vec![ActionStep::Wait { ms: 10 }],
+            next_prompt: None,
             raw_content: None,
         }]));
         let mut deps = OrchestratorDeps::new(
@@ -703,7 +712,8 @@ mod tests {
                 answer: "Done".to_string(),
                 done: true,
                 steps: Vec::new(),
-                raw_content: None,
+                next_prompt: None,
+            raw_content: None,
             }])
             .with_delay_ms(60),
         );
@@ -780,6 +790,7 @@ mod tests {
                 x: Some(200.0),
                 y: Some(200.0),
             }],
+            next_prompt: None,
             raw_content: None,
         }]));
 
@@ -834,7 +845,8 @@ mod tests {
                     x: Some(300.0),
                     y: Some(400.0),
                 }],
-                raw_content: None,
+                next_prompt: None,
+            raw_content: None,
             },
             PlanResponse {
                 answer: "Second risky action".to_string(),
@@ -843,7 +855,8 @@ mod tests {
                     x: Some(600.0),
                     y: Some(600.0),
                 }],
-                raw_content: None,
+                next_prompt: None,
+            raw_content: None,
             },
         ]));
 

@@ -20,6 +20,8 @@ pub const MAX_HISTORY_MESSAGES: usize = 8;
 pub struct PlanRequest {
     pub prompt: String,
     pub jpeg_bytes: Vec<u8>,
+    /// Optional 16 kHz mono WAV clip for native audio-vision omni backends (e.g. Swooplet-Omni-2B).
+    pub audio_wav: Option<Vec<u8>>,
     pub screen_width: u32,
     pub screen_height: u32,
     pub active_window: Option<String>,
@@ -35,6 +37,8 @@ pub struct PlanResponse {
     pub answer: String,
     pub done: bool,
     pub steps: Vec<ActionStep>,
+    /// Optional follow-up clause for the next round (used by multi-step `next ...` chains).
+    pub next_prompt: Option<String>,
     pub raw_content: Option<String>,
 }
 
@@ -213,6 +217,16 @@ pub trait VisionPlannerBackend: Send + Sync {
         history: &TurnHistory,
     ) -> Result<PlanResponse, ProviderError>;
     fn label(&self) -> String;
+
+    /// Whether the backend expects JSON object replies (used for retry hints).
+    fn expects_json(&self) -> bool {
+        true
+    }
+
+    /// Whether the backend can consume raw WAV clips directly without external STT.
+    fn supports_direct_audio(&self) -> bool {
+        false
+    }
 }
 
 /// OpenAI-compatible `POST /v1/chat/completions` multimodal vision planner.
@@ -359,6 +373,9 @@ pub fn build_vision_planner(
         VisionProviderKind::OpenaiCompat => {
             Ok(Arc::new(OpenAiCompatVisionPlanner::from_config(cfg)?))
         }
+        VisionProviderKind::Swooplet => Ok(Arc::new(
+            crate::swooplet::SwoopletVisionPlanner::from_config(cfg)?,
+        )),
     }
 }
 
@@ -573,6 +590,7 @@ pub fn parse_plan_response(
         answer: parsed.answer.trim().to_string(),
         done,
         steps: parsed.steps,
+        next_prompt: None,
         raw_content: Some(raw_content.to_string()),
     };
 

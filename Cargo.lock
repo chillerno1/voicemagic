@@ -1722,6 +1722,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "blake3",
+ "image",
  "reqwest",
  "serde",
  "serde_json",

@@ -58,6 +58,8 @@ timeout_ms = 30000
 # Vision + Action Planner ([vision])
 #   kind: "openai-compat" (llama-server, Ollama, vLLM, OpenRouter, OpenAI,
 #         or any OpenAI-compatible /v1/chat/completions multimodal server)
+#       | "swooplet" (native Swooplet-Omni-2B / LFM3-Omni-2B via llama-server
+#         /completion + /props with 2-pass close-up crop and optional audio)
 # ---------------------------------------------------------------------------
 [vision]
 kind = "openai-compat"
@@ -70,6 +72,7 @@ timeout_ms = 60000
 max_rounds = 12
 max_image_edge = 2560
 jpeg_quality = 88
+# swooplet_close_up = true
 # Optional OpenAI-compatible reasoning effort hint ("none", "low", "medium", "high"):
 # reasoning_effort = "none"
 # api_key_env = "OPENROUTER_API_KEY"

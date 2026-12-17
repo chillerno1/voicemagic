@@ -406,7 +406,7 @@ impl Orchestrator {
     /// Enables or disables continuous hands-free Autopilot listening (VAD auto-send loop).
     pub fn set_autopilot(self: &Arc<Self>, enabled: bool) -> Result<bool, String> {
         if enabled {
-            if !self.stt.is_enabled() {
+            if !self.stt.is_enabled() && !self.planner.supports_direct_audio() {
                 let msg = "Cannot enable Autopilot: STT is disabled in config".to_string();
                 self.emit(DaemonEvent::Error {
                     message: msg.clone(),
@@ -606,7 +606,7 @@ impl Orchestrator {
         let my_epoch = self.cancel_in_flight("cancelled");
         self.kill_switch.reset();
 
-        if !self.stt.is_enabled() {
+        if !self.stt.is_enabled() && !self.planner.supports_direct_audio() {
             let msg = "STT is disabled in config ([stt].kind = \"none\")".to_string();
             self.set_state(DaemonState::Error, Some(msg.clone()));
             self.emit(DaemonEvent::Error {
@@ -860,6 +860,24 @@ impl Orchestrator {
 
     async fn transcribe_and_run(self: &Arc<Self>, my_epoch: u64, wav: Vec<u8>) {
         if self.is_stale(my_epoch) {
+            return;
+        }
+        // Native omni-audio planners (e.g. Swooplet-Omni-2B) can consume WAV clips
+        // directly when external STT is disabled (`[stt].kind = "none"`).
+        if !self.stt.is_enabled() && self.planner.supports_direct_audio() {
+            let label = "(voice audio)".to_string();
+            {
+                let mut rt = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
+                rt.last_transcript = Some(label.clone());
+            }
+            self.emit(DaemonEvent::Transcript {
+                text: label,
+                source: self.planner.label(),
+                latency_ms: 0,
+            });
+            let _ = self
+                .execute_prompt_with_audio_for_epoch(my_epoch, String::new(), Some(wav), None)
+                .await;
             return;
         }
         self.set_state(DaemonState::Transcribing, Some("Transcribing…".to_string()));
@@ -1139,9 +1157,21 @@ impl Orchestrator {
         text: String,
         explicit_pointing: Option<bool>,
     ) -> TurnOutcome {
+        self.execute_prompt_with_audio_for_epoch(my_epoch, text, None, explicit_pointing)
+            .await
+    }
+
+    async fn execute_prompt_with_audio_for_epoch(
+        &self,
+        my_epoch: u64,
+        text: String,
+        audio_wav: Option<Vec<u8>>,
+        explicit_pointing: Option<bool>,
+    ) -> TurnOutcome {
         let trimmed = text.trim().to_string();
+        let has_audio = audio_wav.as_deref().is_some_and(|w| !w.is_empty());
         let mode = self.current_mode();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() && !has_audio {
             return self.finalize_error(
                 my_epoch,
                 mode,
@@ -1153,12 +1183,20 @@ impl Orchestrator {
             );
         }
 
-        let pointing_only = explicit_pointing.unwrap_or_else(|| is_pointing_prompt(&trimmed));
+        let pointing_only = explicit_pointing.unwrap_or_else(|| {
+            if trimmed.is_empty() {
+                false
+            } else {
+                is_pointing_prompt(&trimmed)
+            }
+        });
 
         // -----------------------------------------------------------------
         // Stage A: Zero-Screenshot Local FastPath
         // -----------------------------------------------------------------
-        let fp_match = {
+        let fp_match = if trimmed.is_empty() {
+            None
+        } else {
             let mut matcher = self.fastpath.lock().unwrap_or_else(|e| e.into_inner());
             matcher.match_command(&trimmed)
         };
@@ -1325,6 +1363,8 @@ impl Orchestrator {
         let mut prev_diff_grid: Option<Vec<u8>> = None;
 
         let max_rounds = self.config.vision.max_rounds.max(1);
+        let mut active_prompt = trimmed.clone();
+        let mut pending_audio = audio_wav;
 
         self.set_state(DaemonState::Thinking, Some("Observing screen…".to_string()));
         tracing::info!(
@@ -1425,8 +1465,9 @@ impl Orchestrator {
                 .collect::<Vec<_>>();
 
             let req = PlanRequest {
-                prompt: trimmed.clone(),
+                prompt: active_prompt.clone(),
                 jpeg_bytes: frame.jpeg_bytes,
+                audio_wav: pending_audio.take(),
                 screen_width: frame.width,
                 screen_height: frame.height,
                 active_window: active_win_label.clone(),
@@ -1450,7 +1491,7 @@ impl Orchestrator {
             let t_inf = Instant::now();
             let mut plan = match self.planner.plan_turn(&req, &history).await {
                 Ok(p) => p,
-                Err(ProviderError::InvalidResponse(first_err)) => {
+                Err(ProviderError::InvalidResponse(first_err)) if self.planner.expects_json() => {
                     tracing::warn!(
                         epoch = my_epoch,
                         round = round + 1,
@@ -1678,6 +1719,12 @@ impl Orchestrator {
 
             if plan.done {
                 break;
+            }
+            if let Some(next_p) = plan.next_prompt.take() {
+                let next_trimmed = next_p.trim();
+                if !next_trimmed.is_empty() {
+                    active_prompt = next_trimmed.to_string();
+                }
             }
 
             // Give browsers/SPAs time to apply a click/key/scroll before capturing the next round's

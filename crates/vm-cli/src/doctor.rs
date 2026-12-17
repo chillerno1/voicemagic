@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::process::Command;
 use vm_hypr::{DesktopDriver, DriverHealth, HyprDriver, find_in_path};
-use vm_protocol::{ClientMessage, Config, DeciderProviderKind, SttProviderKind};
+use vm_protocol::{
+    ClientMessage, Config, DeciderProviderKind, SttProviderKind, VisionProviderKind,
+};
 use vm_providers::{EndpointProbe, probe_config};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -236,7 +238,11 @@ fn build_provider_summary(cfg: &Config) -> ProviderSummary {
             format!("openai-compat({} @ {})", cfg.stt.model, cfg.stt.base_url)
         }
     };
-    let vision = format!("openai-compat({} @ {})", cfg.vision.model, cfg.vision.base_url);
+    let vision_kind = match cfg.vision.kind {
+        VisionProviderKind::OpenaiCompat => "openai-compat",
+        VisionProviderKind::Swooplet => "swooplet",
+    };
+    let vision = format!("{vision_kind}({} @ {})", cfg.vision.model, cfg.vision.base_url);
     let decider = match cfg.decider.kind {
         DeciderProviderKind::Local => "local".to_string(),
         kind => format!(

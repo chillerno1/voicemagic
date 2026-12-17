@@ -22,6 +22,7 @@ SETTINGS_HEIGHT_PX = 500
 MODES = ("drive", "guide", "dry-run")
 POINTER_MODES = ("sensitive", "standard", "controller")
 STT_KINDS = ("openai-compat", "none")
+VISION_KINDS = ("openai-compat", "swooplet")
 DECIDER_KINDS = ("local", "systemone", "openai-decisions", "chat-completions")
 REASONING_EFFORTS = ("", "none", "low", "medium", "high")
 
@@ -74,6 +75,7 @@ def default_config_dict() -> dict[str, Any]:
             "max_image_edge": 2560,
             "jpeg_quality": 88,
             "reasoning_effort": "",
+            "swooplet_close_up": True,
         },
         "decider": {
             "kind": "local",
@@ -141,6 +143,9 @@ def validate_config_dict(cfg: dict[str, Any]) -> list[str]:
             errors.append(f"[stt].base_url: {err}")
 
     vision = cfg.get("vision", {})
+    vkind = vision.get("kind", "openai-compat")
+    if vkind not in VISION_KINDS:
+        errors.append(f"Invalid [vision].kind: {vkind!r}")
     err = validate_base_url(str(vision.get("base_url", "")))
     if err:
         errors.append(f"[vision].base_url: {err}")
@@ -522,11 +527,13 @@ def build_settings_window(
     vision = state_cfg.get("vision", {})
     p_vis = make_page("vision", "VISION")
     add_section(p_vis, "MULTIMODAL VISION PLANNER")
-    add_entry(p_vis, "vision.base_url", "Base URL", vision.get("base_url", ""), "OpenAI-compatible endpoint base (http/https)")
-    add_entry(p_vis, "vision.endpoint_path", "Endpoint path", vision.get("endpoint_path", "/v1/chat/completions"))
+    add_dropdown(p_vis, "vision.kind", "Provider kind", VISION_KINDS, str(vision.get("kind", "openai-compat")), "openai-compat (VLM JSON) · swooplet (Swooplet-Omni-2B llama-server)")
+    add_entry(p_vis, "vision.base_url", "Base URL", vision.get("base_url", ""), "OpenAI-compatible or Swooplet llama-server URL (http/https)")
+    add_entry(p_vis, "vision.endpoint_path", "Endpoint path", vision.get("endpoint_path", "/v1/chat/completions"), "/v1/chat/completions (openai-compat) or /completion (swooplet)")
     add_entry(p_vis, "vision.model", "Model ID", vision.get("model", ""))
     add_entry(p_vis, "vision.api_key_env", "API key env var", vision.get("api_key_env", ""), "Env var name (never paste raw secrets here)")
     add_dropdown(p_vis, "vision.reasoning_effort", "Reasoning effort", REASONING_EFFORTS, str(vision.get("reasoning_effort", "") or ""), "Set 'none' for fastest vision responses")
+    add_switch(p_vis, "vision.swooplet_close_up", "Swooplet 2-pass close-up crop", bool(vision.get("swooplet_close_up", True)), "Refines click/point targets with a 30%×30% crop when kind = swooplet")
     add_entry(p_vis, "vision.max_image_edge", "Max image edge (px)", vision.get("max_image_edge", 2560), "0 = native full monitor resolution", 130)
     add_entry(p_vis, "vision.jpeg_quality", "JPEG quality (10-100)", vision.get("jpeg_quality", 88), "", 130)
     add_entry(p_vis, "vision.max_tokens", "Max tokens", vision.get("max_tokens", 1024), "", 130)
@@ -627,11 +634,14 @@ def build_settings_window(
             v["vad_threshold"] = read_float("voice.vad_threshold", "VAD threshold", 40.0, 15000.0)
 
             vis = updated["vision"]
+            vis["kind"] = read_dropdown("vision.kind")
             vis["base_url"] = widgets["vision.base_url"].get_text().strip()
-            vis["endpoint_path"] = widgets["vision.endpoint_path"].get_text().strip() or "/v1/chat/completions"
+            default_ep = "/completion" if vis["kind"] == "swooplet" else "/v1/chat/completions"
+            vis["endpoint_path"] = widgets["vision.endpoint_path"].get_text().strip() or default_ep
             vis["model"] = widgets["vision.model"].get_text().strip()
             vis["api_key_env"] = widgets["vision.api_key_env"].get_text().strip()
             vis["reasoning_effort"] = read_dropdown("vision.reasoning_effort")
+            vis["swooplet_close_up"] = bool(widgets["vision.swooplet_close_up"].get_active())
             vis["max_image_edge"] = read_int("vision.max_image_edge", "Max image edge", 0, 8192)
             vis["jpeg_quality"] = read_int("vision.jpeg_quality", "JPEG quality", 10, 100)
             vis["max_tokens"] = read_int("vision.max_tokens", "Max tokens", 64, 32768)
